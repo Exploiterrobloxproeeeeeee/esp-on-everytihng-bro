@@ -1,0 +1,175 @@
+local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
+
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+
+-- ==========================================
+-- GLOBAL SCANNER CONFIGURATION
+-- Simply add the exact Name of the item/model you want to highlight.
+-- ==========================================
+local ESP_SETTINGS = {
+	{
+		Id = "SprayCan",
+		DisplayName = "Spray Can ESP",
+		TargetName = "Spray Can", -- Looks for this name ANYWHERE in the game
+		FillColor = Color3.fromRGB(195, 0, 0),
+		FillTransparency = 1,
+		OutlineColor = Color3.fromRGB(195, 0, 0),
+		OutlineTransparency = 0.2,
+		Enabled = false,
+		Connections = {}
+	},
+	{
+		Id = "CosmeticsVendor",
+		DisplayName = "Cosmetics Vendor ESP",
+		TargetName = "Cosmetics Vendor", -- Looks for this name ANYWHERE in the game
+		FillColor = Color3.fromRGB(173, 216, 230),
+		FillTransparency = 1,
+		OutlineColor = Color3.fromRGB(173, 216, 230),
+		OutlineTransparency = 0.2,
+		Enabled = false,
+		Connections = {}
+	},
+	{
+		Id = "EverythingVendor",
+		DisplayName = "Weapon Vendor ESP",
+		TargetName = "Everything Vendor", -- Looks for this name ANYWHERE in the game
+		FillColor = Color3.fromRGB(255, 128, 0),
+		FillTransparency = 1,
+		OutlineColor = Color3.fromRGB(255, 128, 0),
+		OutlineTransparency = 0.2,
+		Enabled = false,
+		Connections = {}
+	}
+}
+
+-- ==========================================
+-- CORE MULTI-TARGET LOGIC
+-- ==========================================
+
+local function applyHighlight(instance, config)
+	if not instance:IsA("Model") and not instance:IsA("BasePart") then return end
+	
+	local highlightName = "GlobalESP_" .. config.Id
+	local highlight = instance:FindFirstChild(highlightName)
+	
+	if not highlight then
+		highlight = Instance.new("Highlight")
+		highlight.Name = highlightName
+		highlight.Parent = instance
+	end
+	
+	highlight.FillColor = config.FillColor
+	highlight.FillTransparency = config.FillTransparency
+	highlight.OutlineColor = config.OutlineColor
+	highlight.OutlineTransparency = config.OutlineTransparency
+	highlight.Adornee = instance
+end
+
+local function cleanHighlightsForConfig(config)
+	local tag = "GlobalESP_" .. config.Id
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("Highlight") and desc.Name == tag then
+			desc:Destroy()
+		end
+	end
+end
+
+-- Activates global listeners for a specific item configuration
+local function startGlobalESP(config)
+	-- Phase 1: Highlight everything currently existing in the map right now
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc.Name == config.TargetName then
+			applyHighlight(desc, config)
+		end
+	end
+	
+	-- Phase 2: Listen for duplicates spawning/streaming into the workspace later
+	local spawnConnection = Workspace.DescendantAdded:Connect(function(desc)
+		if desc.Name == config.TargetName then
+			applyHighlight(desc, config)
+		end
+	end)
+	
+	table.insert(config.Connections, spawnConnection)
+end
+
+local function stopGlobalESP(config)
+	for _, conn in ipairs(config.Connections) do
+		if conn then conn:Disconnect() end
+	end
+	config.Connections = {}
+	cleanHighlightsForConfig(config)
+end
+
+-- ==========================================
+-- DYNAMIC UI GENERATION
+-- ==========================================
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "GlobalESP_Gui"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 220, 0, 50)
+mainFrame.Position = UDim2.new(0, 20, 0.4, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+
+local uiCorner = Instance.new("UICorner")
+uiCorner.CornerRadius = UDim.new(0, 8)
+uiCorner.Parent = mainFrame
+
+local uiListLayout = Instance.new("UIListLayout")
+uiListLayout.Padding = UDim.new(0, 6)
+uiListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+uiListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+uiListLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+uiListLayout.Parent = mainFrame
+
+local uiPadding = Instance.new("UIPadding")
+uiPadding.PaddingTop = UDim.new(0, 10)
+uiPadding.PaddingBottom = UDim.new(0, 10)
+uiPadding.Parent = mainFrame
+
+uiListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	mainFrame.Size = UDim2.new(0, 220, 0, uiListLayout.AbsoluteContentSize.Y + 20)
+end)
+
+for index, config in ipairs(ESP_SETTINGS) do
+	local button = Instance.new("TextButton")
+	button.Name = config.Id .. "_Toggle"
+	button.Size = UDim2.new(0, 190, 0, 35)
+	button.BackgroundColor3 = Color3.fromRGB(180, 50, 50) -- Off Color (Red)
+	button.Text = config.DisplayName .. ": OFF"
+	button.TextColor3 = Color3.fromRGB(255, 255, 255)
+	button.Font = Enum.Font.SourceSansBold
+	button.TextSize = 14
+	button.LayoutOrder = index
+	button.Parent = mainFrame
+	
+	local btnCorner = Instance.new("UICorner")
+	btnCorner.CornerRadius = UDim.new(0, 6)
+	btnCorner.Parent = button
+	
+	button.MouseButton1Click:Connect(function()
+		config.Enabled = not config.Enabled
+		
+		if config.Enabled then
+			button.Text = config.DisplayName .. ": ON"
+			button.BackgroundColor3 = Color3.fromRGB(0, 180, 100) -- On Color (Green)
+			startGlobalESP(config)
+		else
+			button.Text = config.DisplayName .. ": OFF"
+			button.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+			stopGlobalESP(config)
+		end
+	end)
+end
